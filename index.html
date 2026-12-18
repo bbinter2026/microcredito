@@ -784,6 +784,15 @@ html,body{height:100dvh}
 .tbl td:last-child{justify-content:flex-end;gap:.4rem;flex-wrap:wrap}
 .bar{min-width:120px}}
 .content,.modal,.view,#portal{overflow-x:hidden}.view>*,.panel,.modal>*{min-width:0;max-width:100%}
+
+/* ===== login-v2: cantos curvos · sem scroll interno · luz a contornar o retângulo todo ===== */
+#au.login-overlay{align-items:flex-start!important;overflow-x:hidden!important;overflow-y:auto!important;padding:max(env(safe-area-inset-top,0px),1rem) max(env(safe-area-inset-right,0px),1rem) max(env(safe-area-inset-bottom,0px),1rem) max(env(safe-area-inset-left,0px),1rem)!important}
+#au .auth-shell{height:auto!important;max-height:none!important;min-height:0!important;margin:auto!important;align-items:center}
+#au .auth-shell .login-card{border-radius:24px!important;overflow:visible!important;max-height:none!important;height:auto!important;justify-content:flex-start!important;scrollbar-width:none}
+#au .auth-shell .login-card::-webkit-scrollbar{display:none}
+#au .auth-shell .login-card>:first-child,#au .auth-shell .login-card>:last-child{margin-top:0;margin-bottom:0}
+#au .login-card:before,#au .login-card:after{border-radius:24px!important;inset:0!important;height:auto!important}
+#au .login-card:before{-webkit-mask-composite:xor;mask-composite:exclude}
 </style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 
 
@@ -1246,7 +1255,7 @@ function applyRow(r){const c=r.colecao;if(c==='cfg'){if(!r.apagado)Object.assign
 /* ---- login ---- */
 const dvDays=e=>{if(!e)return null;const t=new Date(String(e).slice(0,10)+'T00:00:00'),a=new Date(today()+'T00:00:00');return isNaN(t)?null:Math.round((t-a)/864e5)},dvLbl=e=>e==null?'—':e<0?`Expirada há ${-e} dia${-e===1?'':'s'}`:e===0?'Expira hoje':`${e} dia${e===1?'':'s'}`,dvCls=e=>e==null?'':e<=7?'status-danger':e<=30?'status-warning':'status-active';
 function auInfo(){const l=S.lic,i=$('#license-info');if(!i)return;if(!l){i.innerHTML='';return}const d=dvDays(l.exp);i.innerHTML=`${E(l.nome)} · licença até ${E(l.exp?String(l.exp).slice(0,10):'—')} · <b class="status-pill ${dvCls(d)}">${E(dvLbl(d))}${d>0?' restantes':''}</b> · <a href="#" onclick="auChange();return false" style="color:var(--text-muted)">alterar</a>`}
-function auStep(){const l=S.lic;$('#au-s1').style.display=l?'none':'block';$('#login-form').style.display=l?'flex':'none';$('#au-t').innerHTML='Micro<span style="color:var(--accent-amber)">Crédito</span>';$('#au-emp').textContent=l?'Insira o utilizador e o PIN para continuar':'Introduza o código de licença da sua empresa';msg('');auInfo();oskRender();setTimeout(()=>{const f=document.getElementById(l?'login-username':'au-code');f&&f.focus()},50)}
+function auStep(){const l=S.lic;$('#au-s1').style.display=l?'none':'block';$('#login-form').style.display=l?'flex':'none';$('#au-t').innerHTML='Micro<span style="color:var(--accent-amber)">Crédito</span>';$('#au-emp').textContent=l?'Insira o utilizador e o PIN para continuar':'Introduza o código de licença da sua empresa';msg('');auInfo();oskRender();setTimeout(()=>{const f=document.getElementById(l?'login-username':'au-code');if(f&&!(l&&matchMedia('(max-width:820px),(max-height:640px)').matches))f.focus()},50)}
 async function auLic(){const code=$('#au-code').value.trim().toUpperCase();if(!code)return;msg('A validar…');
  const{data,error}=await sb.rpc('check_license',{p_code:code});if(error)return msg('Sem ligação ao servidor.');
  if(!data.ok)return msg({invalid:'Código de licença inválido.',inactive:'Licença desativada. Contacte o fornecedor.',expired:'Licença expirada.'}[data.reason]||'Licença inválida.');
@@ -1463,7 +1472,7 @@ async function daAud(){const c=dvc(),[r,p]=await Promise.all([c.from('auditoria'
  $('#da-body').innerHTML=`<div class="data-table-wrapper" id="da-wrap"><table id="da-table"><thead><tr><th>Data</th><th>Utilizador</th><th>Ação</th><th>Detalhes</th></tr></thead><tbody>${(r.data||[]).map(x=>`<tr><td data-label="Data" style="white-space:nowrap">${E(dt(x.created_at))}</td><td data-label="Utilizador"><b>${E(nm[x.user_id]||'—')}</b></td><td data-label="Ação">${E(String(x.acao||'').replace(/_/g,' '))}</td><td data-label="Detalhes" style="white-space:normal;font-size:.78rem;color:var(--text-dim)">${E(dj(x))}</td></tr>`).join('')||'<tr><td colspan="4" style="color:var(--text-muted)">Sem registos.</td></tr>'}</tbody></table></div>`}
 function daCod(){const l=DEV_ROWS.find(x=>x.id===DA.id);$('#da-body').innerHTML=l?`<div><b>${E(l.nome||'')}</b><br><span style="color:var(--text-muted);font-size:.78rem">Código de licença</span><br><b style="font-family:monospace;font-size:1.25rem;letter-spacing:.5px">${E(l.codigo||'—')}</b> <button class="btn btn-secondary" style="padding:2px 8px" data-c="${E(l.codigo||'')}" onclick="daCopy(this.dataset.c)">Copiar</button><p style="margin-top:.6rem;font-size:.85rem">Validade: ${E(l.exp?fd(String(l.exp).slice(0,10)):'—')} · ${E(dvLbl(dvDays(l.exp)))}</p></div>`:'<p class="muted">Licença não encontrada.</p>'}
 /* ---- teclado no ecrã (do BBS POS) ---- */
-const OSK={mode:"alpha"};function oskInit(){let e=!0;try{e=localStorage.getItem("mc_osk")!=="0"}catch{}document.getElementById("osk-enabled").checked=e;const t=document.getElementById("osk");t.addEventListener("mousedown",a=>a.preventDefault()),t.addEventListener("click",a=>{const n=a.target.closest("[data-k]");n&&oskPress(n.dataset.k)}),oskRender(),document.getElementById("login-username").focus()}function oskToggle(){try{localStorage.setItem("mc_osk",document.getElementById("osk-enabled").checked?"1":"0")}catch{}oskRender()}function oskFocus(e){OSK.mode=e,oskRender()}function oskRender(){const e=document.getElementById("osk-enabled").checked,t=document.getElementById("osk");if(document.getElementById("login-username").inputMode=e?"none":"text",document.getElementById("login-password").inputMode=e?"none":"numeric",!e){t.style.display="none";return}t.style.display="block";const a=(n,o,i="")=>`<button type="button" class="osk-key ${i}" data-k="${n}">${o}</button>`;if(OSK.mode==="num")t.className="osk osk-num",t.innerHTML='<div class="osk-grid">'+"123456789".split("").map(n=>a(n,n)).join("")+a("\u232B","\u232B")+a("0","0")+a("OK","\u2714")+"</div>";else{t.className="osk";const n=o=>`<div class="osk-row">${o}</div>`;t.innerHTML=n("1234567890".split("").map(o=>a(o,o)).join(""))+n("qwertyuiop".split("").map(o=>a(o,o)).join(""))+n("asdfghjkl".split("").map(o=>a(o,o)).join(""))+n("zxcvbnm".split("").map(o=>a(o,o)).join("")+a("\u232B","\u232B"))+n(a("_","_")+a(".",".")+a("-","-")+a("NEXT","PIN \u279C","wide"))}}function oskPress(e){const t=document.getElementById(OSK.mode==="num"?"login-password":"login-username");e==="\u232B"?t.value=t.value.slice(0,-1):e==="NEXT"?document.getElementById("login-password").focus():e==="OK"?document.getElementById("login-form").requestSubmit():t.value.length<t.maxLength&&(t.value+=e)}
+const OSK={mode:"alpha"};function oskInit(){let e=!0;try{e=localStorage.getItem("mc_osk")!=="0"}catch{}document.getElementById("osk-enabled").checked=e;const t=document.getElementById("osk");t.addEventListener("mousedown",a=>a.preventDefault()),t.addEventListener("click",a=>{const n=a.target.closest("[data-k]");n&&oskPress(n.dataset.k)}),oskRender(),oskShown()&&document.getElementById("login-username").focus()}function oskToggle(){try{localStorage.setItem("mc_osk",document.getElementById("osk-enabled").checked?"1":"0")}catch{}oskRender()}function oskFocus(e){OSK.mode=e,oskRender()}function oskShown(){try{return!matchMedia("(max-width:820px),(max-height:640px)").matches}catch{return!0}}try{matchMedia("(max-width:820px),(max-height:640px)").addEventListener("change",()=>{try{oskRender()}catch{}})}catch{}function oskRender(){const e=document.getElementById("osk-enabled").checked&&oskShown(),t=document.getElementById("osk");if(document.getElementById("login-username").inputMode=e?"none":"text",document.getElementById("login-password").inputMode=e?"none":"numeric",!e){t.style.display="none";return}t.style.display="block";const a=(n,o,i="")=>`<button type="button" class="osk-key ${i}" data-k="${n}">${o}</button>`;if(OSK.mode==="num")t.className="osk osk-num",t.innerHTML='<div class="osk-grid">'+"123456789".split("").map(n=>a(n,n)).join("")+a("\u232B","\u232B")+a("0","0")+a("OK","\u2714")+"</div>";else{t.className="osk";const n=o=>`<div class="osk-row">${o}</div>`;t.innerHTML=n("1234567890".split("").map(o=>a(o,o)).join(""))+n("qwertyuiop".split("").map(o=>a(o,o)).join(""))+n("asdfghjkl".split("").map(o=>a(o,o)).join(""))+n("zxcvbnm".split("").map(o=>a(o,o)).join("")+a("\u232B","\u232B"))+n(a("_","_")+a(".",".")+a("-","-")+a("NEXT","PIN \u279C","wide"))}}function oskPress(e){const t=document.getElementById(OSK.mode==="num"?"login-password":"login-username");e==="\u232B"?t.value=t.value.slice(0,-1):e==="NEXT"?document.getElementById("login-password").focus():e==="OK"?document.getElementById("login-form").requestSubmit():t.value.length<t.maxLength&&(t.value+=e)}
 oskInit();
 (function(){const d=()=>{const a=navigator.onLine,p=$('#au-net');p.classList.toggle('off',!a);p.classList.remove('q0','q1','q2','q3','q4');p.classList.add('q'+(a?4:0));p.querySelector('span').textContent=a?'Online':'Sem internet';$('#net-login-hint').style.display=a?'none':'block'};addEventListener('online',d);addEventListener('offline',d);d()})();
 /* ===== LINK DO CLIENTE · página de consulta (só leitura, sem login) ===== */
@@ -2539,4 +2548,34 @@ render();
 })();
 </script>
 <!--MCBOT-END-->
+<script id="login-fit-js">
+/* Login: o cartão ajusta a escala para caber no ecrã (sem scroll interno). Se mesmo assim não couber, rola a página, nunca o cartão. */
+(function(){
+ var o=document.getElementById('au'),raf=0;
+ if(!o)return;
+ function fit(){
+  raf=0;
+  var c=o.querySelector('.login-card');
+  if(!c)return;
+  if(o.style.display==='none'){c.style.zoom='';return}
+  var ae=document.activeElement,coarse=false;
+  try{coarse=matchMedia('(pointer:coarse)').matches}catch(e){}
+  if(coarse&&ae&&c.contains(ae)&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))return; /* teclado do telemóvel aberto: não mexer */
+  mo.disconnect();
+  c.style.zoom='';
+  var cs=getComputedStyle(o),avail=o.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom),
+      sh=o.querySelector('.auth-shell'),h=Math.max(c.getBoundingClientRect().height,sh?sh.getBoundingClientRect().height:0);
+  if(avail>0&&h>avail+1){var z=Math.max(.8,avail/h);c.style.zoom=z.toFixed(3)}
+  watch();
+ }
+ function req(){if(!raf)raf=requestAnimationFrame(fit)}
+ var mo=new MutationObserver(req);
+ function watch(){mo.observe(o,{subtree:true,childList:true,attributes:true,attributeFilter:['style','open','class']})}
+ watch();
+ addEventListener('resize',req);addEventListener('orientationchange',req);
+ document.addEventListener('toggle',req,true);
+ document.addEventListener('focusout',function(){setTimeout(req,250)},true);
+ [0,300,800,1600].forEach(function(ms){setTimeout(req,ms)});
+})();
+</script>
 </body></html>
