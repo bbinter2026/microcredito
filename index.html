@@ -857,7 +857,7 @@ let DB={clientes:[],emprestimos:[],pagamentos:[],despesas:[],fechos:[],investido
 let DBKEY='mc_db_none';/* dados carregados após o login, por empresa */
 try{const t=localStorage.getItem('mc_theme');if(t&&t!=='amber'){document.documentElement.dataset.theme=t;$('#theme').value=t}}catch(e){}
 let _cc={};
-let _svw=0;const save=()=>{_cc={};try{if(window.S&&S.u){localStorage.setItem(DBKEY,JSON.stringify(DB));window.Store&&Store.after&&Store.after()}}catch(e){const n=Date.now();if(n-_svw>8000){_svw=n;try{toast((typeof LANG!=='undefined'&&LANG==='en')?'⚠ Could not save on this device (storage full?). Make a backup now.':'⚠ Não foi possível guardar neste aparelho (memória cheia?). Faça um backup agora.')}catch(x){}}}};
+let _svw=0;const save=()=>{_cc={};try{if(window.S&&S.u){try{localStorage.setItem(DBKEY,JSON.stringify(DB))}finally{window.Store&&Store.after&&Store.after()}}}catch(e){const n=Date.now();if(n-_svw>8000){_svw=n;try{toast((typeof LANG!=='undefined'&&LANG==='en')?'⚠ Could not save on this device (storage full?). Make a backup now.':'⚠ Não foi possível guardar neste aparelho (memória cheia?). Faça um backup agora.')}catch(x){}}}};
 const uid=()=>Math.random().toString(36).slice(2,9);
 const fmt=n=>(Math.round(n*100)/100).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+DB.cfg.moeda;
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -1194,7 +1194,7 @@ let k=0;for(let n=0;n<N;n++)if(seen[n]){p[n*4+3]=0;k++}if(k<N*.05)return false;
 for(let n=0;n<N;n++)if(!seen[n]){const i=n%W;if((n>=W&&seen[n-W])||(n<N-W&&seen[n+W])||(i>0&&seen[n-1])||(i<W-1&&seen[n+1])){const a=Math.min(1,Math.max(0,(paper-lum(n))/60));p[n*4+3]=Math.round(p[n*4+3]*Math.max(a,.15))}}
 x.putImageData(D,0,0);return true}
 
-function setLogo(f){if(!f)return;const cb=$('#c-rbg'),rb=!cb||cb.checked,r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,400/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(im.width*s));cv.height=Math.max(1,Math.round(im.height*s));const x=cv.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,cv.width,cv.height);const ok=rb&&rmBg(cv);DB.cfg.logo=cv.toDataURL('image/png');save();applyBrand();$('#logo-prev').innerHTML=logoPrev();toast(ok?'Fundo do logótipo removido':'Logótipo atualizado')};im.src=r.result};r.readAsDataURL(f)}
+function setLogo(f){if(!f)return;const cb=$('#c-rbg'),rb=!cb||cb.checked,r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,400/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(im.width*s));cv.height=Math.max(1,Math.round(im.height*s));const x=cv.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,cv.width,cv.height);const ok=rb&&rmBg(cv);DB.cfg.logo=cv.toDataURL('image/png');save();applyBrand();$('#logo-prev').innerHTML=logoPrev();toast(ok?'Fundo do logótipo removido':'Logótipo atualizado');setTimeout(async()=>{if(S.lic&&S.lic.trial)return toast('⚠ Licença de teste: o logótipo fica só neste aparelho');let t=0;while(_busy&&t++<40)await new Promise(q=>setTimeout(q,250));const r=await push();toast(r?'☁️ Logótipo guardado na nuvem':'⚠ Logótipo guardado só neste aparelho. A tentar enviar de novo…')},900)};im.src=r.result};r.readAsDataURL(f)}
 function rmLogo(){delete DB.cfg.logo;save();applyBrand();$('#logo-prev').innerHTML=logoPrev()}
 function sigPrev(){return DB.cfg.sig?`<img src="${DB.cfg.sig}" alt="" style="max-width:100%;max-height:100%;object-fit:contain">`:'<span style="font-size:.75rem;color:#888">Sem assinatura</span>'}
 function setSig(f){if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{DB.cfg.sig=sigFit(im);save();$('#sig-prev').innerHTML=sigPrev();toast('Assinatura guardada')};im.src=r.result};r.readAsDataURL(f)}
@@ -1456,25 +1456,29 @@ function allowed(v){if(!S.u)return false;if(v==='config')return S.u.role==='admi
 const _go=go;go=function(v){if(allowed(v))_go(v)};
 /* ---- sincronização (registos: 1 linha por registo, last-write-wins) ---- */
 const COLS=['clientes','emprestimos','pagamentos','despesas','fechos','investidores','movcap','fechosop'];
-const items=d=>{const o=[['cfg','main',d.cfg]];COLS.forEach(c=>(d[c]||[]).forEach(r=>o.push([c,r.id,r])));return o};
+const cfgPart=(c,id)=>{if(id==='logo')return c.logo?{logo:c.logo}:null;if(id==='sig')return c.sig?{sig:c.sig}:null;const m=Object.assign({},c);delete m.logo;delete m.sig;return m};
+const items=d=>{const o=[['cfg','main',cfgPart(d.cfg,'main')]];['logo','sig'].forEach(k=>{const v=cfgPart(d.cfg,k);if(v)o.push(['cfg',k,v])});COLS.forEach(c=>(d[c]||[]).forEach(r=>o.push([c,r.id,r])));return o};
 const snapMap=d=>{const m={};items(d).forEach(([c,id,o])=>m[c+'|'+id]=JSON.stringify(o));return m};
 const loadSnap=()=>{try{return JSON.parse(localStorage.getItem('mc_snap_'+S.e.id))||{}}catch(e){return{}}},saveSnap=m=>localStorage.setItem('mc_snap_'+S.e.id,JSON.stringify(m));
 let _busy=0,_dirty=0,_pt,_ed=0;
-async function push(){if(S.lic&&S.lic.trial)return;if(!S.u||!navigator.onLine){if(S.u)setSt('⚠ offline');return}
- if(_busy){_dirty=1;return}_busy=1;
+let _rt,_lastWarn=0;
+async function push(){if(S.lic&&S.lic.trial)return true;if(!S.u||!navigator.onLine){if(S.u){setSt('⚠ offline');clearTimeout(_rt);_rt=setTimeout(push,15000)}return false}
+ if(_busy){_dirty=1;return false}_busy=1;let ok=false;
  try{const cur=items(DB),snap=loadSnap(),rows=[],seen={};
   cur.forEach(([c,id,o])=>{const k=c+'|'+id,j=JSON.stringify(o);seen[k]=1;if(snap[k]!==j)rows.push({empresa_id:S.e.id,colecao:c,id:String(id),data:o,apagado:false})});
   Object.keys(snap).forEach(k=>{if(!seen[k]){const i=k.indexOf('|');rows.push({empresa_id:S.e.id,colecao:k.slice(0,i),id:k.slice(i+1),data:{},apagado:true})}});
   for(let i=0;i<rows.length;i+=200){const{error}=await sb.from('registos').upsert(rows.slice(i,i+200),{onConflict:'empresa_id,colecao,id'});if(error)throw error}
   if(rows.length){const n={};cur.forEach(([c,id,o])=>n[c+'|'+id]=JSON.stringify(o));saveSnap(n)}
-  setSt('☁️ ok')}catch(e){console.warn(e);setSt('⚠ pendente')}
- _busy=0;if(_dirty){_dirty=0;push()}}
+  setSt('☁️ ok');ok=true}catch(e){console.warn(e);setSt('⚠ pendente');clearTimeout(_rt);_rt=setTimeout(push,15000);const n=Date.now();if(n-_lastWarn>60000){_lastWarn=n;try{toast('⚠ Alterações ainda NÃO estão na nuvem. A tentar de novo…')}catch(_){}}}
+ _busy=0;if(_dirty){_dirty=0;push()}return ok}
 window.Store={after(){_ed++;clearTimeout(_pt);_pt=setTimeout(push,800)}};
 window.addEventListener('online',()=>window.Store.after());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.u)push()});
+window.addEventListener('pagehide',()=>{if(S.u)push()});
 async function pullRows(){let all=[],f=0;for(;;){const{data,error}=await sb.from('registos').select('colecao,id,data,apagado').eq('empresa_id',S.e.id).range(f,f+999);if(error)throw error;all=all.concat(data);if(data.length<1000)break;f+=1000}return all}
 function build(rows,n){const d=freshDB(n);rows.forEach(r=>{if(r.apagado)return;if(r.colecao==='cfg')Object.assign(d.cfg,r.data);else if(d[r.colecao])d[r.colecao].push(r.data)});return d}
-function applyRow(r){const c=r.colecao;if(c==='cfg'){if(!r.apagado)Object.assign(DB.cfg,r.data)}else{const a=DB[c];if(!a)return;const i=a.findIndex(x=>x.id===r.id);if(r.apagado){if(i>=0)a.splice(i,1)}else if(i>=0)a[i]=r.data;else a.push(r.data)}
- const sn=loadSnap(),k=c+'|'+r.id;if(r.apagado)delete sn[k];else sn[k]=JSON.stringify(c==='cfg'?DB.cfg:r.data);saveSnap(sn);localStorage.setItem(DBKEY,JSON.stringify(DB));try{_cc={}}catch(_){}
+function applyRow(r){const c=r.colecao;if(c==='cfg'){if(!r.apagado)Object.assign(DB.cfg,r.data);else if(r.id==='logo'||r.id==='sig')delete DB.cfg[r.id]}else{const a=DB[c];if(!a)return;const i=a.findIndex(x=>x.id===r.id);if(r.apagado){if(i>=0)a.splice(i,1)}else if(i>=0)a[i]=r.data;else a.push(r.data)}
+ const sn=loadSnap(),k=c+'|'+r.id;if(r.apagado)delete sn[k];else sn[k]=JSON.stringify(c==='cfg'?cfgPart(DB.cfg,r.id):r.data);saveSnap(sn);localStorage.setItem(DBKEY,JSON.stringify(DB));try{_cc={}}catch(_){}
  if(!$('#ov').classList.contains('active')){const v=document.querySelector('.view.active');v&&render(v.id.slice(2))}}
 /* ---- login ---- */
 const dvDays=e=>{if(!e)return null;const t=new Date(String(e).slice(0,10)+'T00:00:00'),a=new Date(today()+'T00:00:00');return isNaN(t)?null:Math.round((t-a)/864e5)},dvLbl=e=>e==null?'—':e<0?`Expirada há ${-e} dia${-e===1?'':'s'}`:e===0?'Expira hoje':`${e} dia${e===1?'':'s'}`,dvCls=e=>e==null?'':e<=7?'status-danger':e<=30?'status-warning':'status-active';
