@@ -945,14 +945,14 @@ function painel(){
 }
 function painelExtra(L){
  const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0),at=L.filter(x=>x.c.estado==='atrasado'),tot=L.length||1,d7=new Date(today()+'T00:00:00');d7.setDate(d7.getDate()+7);const lim=iso(d7);
- const prox=L.filter(x=>x.c.estado==='ativo'&&x.c.prox&&x.c.prox<=lim).sort((a,b)=>a.c.prox.localeCompare(b.c.prox)).slice(0,5);
+ const prox=L.filter(x=>x.c.estado==='ativo'&&x.c.prox&&x.c.prox<=lim).sort((a,b)=>a.c.prox.localeCompare(b.c.prox)).slice(0,30);
  const cor={ativo:'var(--accent)',atrasado:'var(--danger)',liquidado:'var(--success)'};
  const bk=!DB.demo&&DB.emprestimos.length&&(!DB.lastBackup||(new Date(today())-new Date(DB.lastBackup))/864e5>7);
  return`${bk?`<div class="panel" style="border-color:var(--accent);display:flex;justify-content:space-between;align-items:center;gap:.8rem;flex-wrap:wrap"><span>💾 ${DB.lastBackup?'Último backup em '+fd(DB.lastBackup)+'.':'Ainda não fez backup.'} Os dados ficam só neste aparelho: guarde uma cópia.</span><button class="btn btn-primary btn-sm" onclick="backup()">Fazer backup agora</button></div>`:''}${DB.demo?`<div class="panel" style="border-color:var(--accent)">ℹ️ Está a ver <b>dados de exemplo</b>. Explore à vontade e, quando quiser, <button class="btn btn-secondary btn-sm" onclick="limparDemo()">limpar e começar do zero</button></div>`:''}
  ${at.length?`<div class="panel" style="border-color:var(--danger);display:flex;justify-content:space-between;align-items:center;gap:.8rem;flex-wrap:wrap"><span>🔴 <b>${at.length}</b> empréstimo(s) em atraso · <b style="color:var(--danger)">${fmt(sum(at,x=>x.c.atraso))}</b></span><button class="btn btn-primary btn-sm" onclick="go('cobrancas')">Ver cobranças</button></div>`:''}
  <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start">
  <div class="panel"><div class="panel-title">Estado da carteira</div>${['ativo','atrasado','liquidado'].map(e=>{const k=L.filter(x=>x.c.estado===e).length;return`<div style="display:flex;align-items:center;gap:.7rem;margin-bottom:.7rem"><span style="width:90px">${pill(e)}</span><div class="bar" style="flex:1"><i style="width:${k/tot*100}%;background:${cor[e]}"></i></div><b style="width:24px;text-align:right">${k}</b></div>`}).join('')}</div>
- <div class="panel"><div class="panel-title">Vencimentos nos próximos 7 dias</div>${prox.length?`<div class="tbl-wrap"><table class="tbl" style="min-width:0">${prox.map(({l,c})=>`<tr><td><b>${cl(l.cliente)?.nome||'—'}</b></td><td>${c.prox===today()?'<span class="pl s-ativo">Hoje</span>':fd(c.prox)}</td><td>${fmt(c.parc)}</td><td><button class="btn btn-secondary btn-sm" onclick="fPag('${l.id}')">Receber</button></td></tr>`).join('')}</table></div>`:'<div class="empty">Sem vencimentos esta semana.</div>'}</div></div>`}
+ <div class="panel"><div class="panel-title">Vencimentos nos próximos 7 dias<button class="btn btn-secondary btn-sm vv-all" onclick="go('cobrancas')">${LT('Ver todos','View all')}</button></div>${prox.length?`<div class="tbl-wrap"><table class="tbl" style="min-width:0">${prox.map(({l,c})=>`<tr><td><b>${cl(l.cliente)?.nome||'—'}</b></td><td>${c.prox===today()?'<span class="pl s-ativo">Hoje</span>':fd(c.prox)}</td><td>${fmt(c.parc)}</td><td><button class="btn btn-secondary btn-sm" onclick="fPag('${l.id}')">Receber</button></td></tr>`).join('')}</table></div>`:'<div class="empty">Sem vencimentos esta semana.</div>'}</div></div>`}
 /* CLIENTES */
 function clientes(){
  const q=($('#q-c')?.value||'').toLowerCase();
@@ -1454,32 +1454,125 @@ const msg=t=>{const m=$('#au-m');m.textContent=t||'';m.style.display=t?'block':'
 const setSt=t=>{S.st=t;if(S.u)$('#usr').textContent='👤 '+S.u.nome+' · '+ROLES[S.u.role].n+' · '+t};
 function allowed(v){if(!S.u)return false;if(v==='config')return S.u.role==='admin';if(!(S.u.perms||[]).includes(v))return false;return!FEATS[v]||(S.e.features||[]).includes(v)}
 const _go=go;go=function(v){if(allowed(v))_go(v)};
-/* ---- sincronização (registos: 1 linha por registo, last-write-wins) ---- */
+/* ---- sincronização (modelo DocFácil: cada registo tem hora de edição; pull incremental; mc_pull / mc_push) ---- */
 const COLS=['clientes','emprestimos','pagamentos','despesas','fechos','investidores','movcap','fechosop'];
 const cfgPart=(c,id)=>{if(id==='logo')return c.logo?{logo:c.logo}:null;if(id==='sig')return c.sig?{sig:c.sig}:null;const m=Object.assign({},c);delete m.logo;delete m.sig;return m};
 const items=d=>{const o=[['cfg','main',cfgPart(d.cfg,'main')]];['logo','sig'].forEach(k=>{const v=cfgPart(d.cfg,k);if(v)o.push(['cfg',k,v])});COLS.forEach(c=>(d[c]||[]).forEach(r=>o.push([c,r.id,r])));return o};
 const snapMap=d=>{const m={};items(d).forEach(([c,id,o])=>m[c+'|'+id]=JSON.stringify(o));return m};
 const loadSnap=()=>{try{return JSON.parse(localStorage.getItem('mc_snap_'+S.e.id))||{}}catch(e){return{}}},saveSnap=m=>localStorage.setItem('mc_snap_'+S.e.id,JSON.stringify(m));
-let _busy=0,_dirty=0,_pt,_ed=0;
-let _rt,_lastWarn=0;
-async function push(){if(S.lic&&S.lic.trial)return true;if(!S.u||!navigator.onLine){if(S.u){setSt('⚠ offline');clearTimeout(_rt);_rt=setTimeout(push,15000)}return false}
- if(_busy){_dirty=1;return false}_busy=1;let ok=false;
- try{const cur=items(DB),snap=loadSnap(),rows=[],seen={};
-  cur.forEach(([c,id,o])=>{const k=c+'|'+id,j=JSON.stringify(o);seen[k]=1;if(snap[k]!==j)rows.push({empresa_id:S.e.id,colecao:c,id:String(id),data:o,apagado:false})});
-  Object.keys(snap).forEach(k=>{if(!seen[k]){const i=k.indexOf('|');rows.push({empresa_id:S.e.id,colecao:k.slice(0,i),id:k.slice(i+1),data:{},apagado:true})}});
-  for(let i=0;i<rows.length;i+=200){const{error}=await sb.from('registos').upsert(rows.slice(i,i+200),{onConflict:'empresa_id,colecao,id'});if(error)throw error}
-  if(rows.length){const n={};cur.forEach(([c,id,o])=>n[c+'|'+id]=JSON.stringify(o));saveSnap(n)}
-  setSt('☁️ ok');ok=true}catch(e){console.warn(e);setSt('⚠ pendente');clearTimeout(_rt);_rt=setTimeout(push,15000);const n=Date.now();if(n-_lastWarn>60000){_lastWarn=n;try{toast('⚠ Alterações ainda NÃO estão na nuvem. A tentar de novo…')}catch(_){}}}
- _busy=0;if(_dirty){_dirty=0;push()}return ok}
-window.Store={after(){_ed++;clearTimeout(_pt);_pt=setTimeout(push,800)}};
-window.addEventListener('online',()=>window.Store.after());
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.u)push()});
-window.addEventListener('pagehide',()=>{if(S.u)push()});
-async function pullRows(){let all=[],f=0;for(;;){const{data,error}=await sb.from('registos').select('colecao,id,data,apagado').eq('empresa_id',S.e.id).range(f,f+999);if(error)throw error;all=all.concat(data);if(data.length<1000)break;f+=1000}return all}
-function build(rows,n){const d=freshDB(n);rows.forEach(r=>{if(r.apagado)return;if(r.colecao==='cfg')Object.assign(d.cfg,r.data);else if(d[r.colecao])d[r.colecao].push(r.data)});return d}
-function applyRow(r){const c=r.colecao;if(c==='cfg'){if(!r.apagado)Object.assign(DB.cfg,r.data);else if(r.id==='logo'||r.id==='sig')delete DB.cfg[r.id]}else{const a=DB[c];if(!a)return;const i=a.findIndex(x=>x.id===r.id);if(r.apagado){if(i>=0)a.splice(i,1)}else if(i>=0)a[i]=r.data;else a.push(r.data)}
- const sn=loadSnap(),k=c+'|'+r.id;if(r.apagado)delete sn[k];else sn[k]=JSON.stringify(c==='cfg'?cfgPart(DB.cfg,r.id):r.data);saveSnap(sn);localStorage.setItem(DBKEY,JSON.stringify(DB));try{_cc={}}catch(_){}
- if(!$('#ov').classList.contains('active')){const v=document.querySelector('.view.active');v&&render(v.id.slice(2))}}
+let _busy=0,_ed=0;
+const MC={on:false,busy:false,again:false,run:null,t:0,rt:0,iv:0,meta:null,err:'',pend:0,s:'',ch:null,last:0,ok:false,got:0,warn:0,hm:{}};
+/* JSON canónico (chaves ordenadas) + hash curto: dois aparelhos com o mesmo registo dão sempre o mesmo valor */
+function cj(o){if(o===null||typeof o!=='object')return JSON.stringify(o===undefined?null:o);if(Array.isArray(o))return'['+o.map(cj).join(',')+']';return'{'+Object.keys(o).filter(k=>o[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+cj(o[k])).join(',')+'}'}
+function h53(s){let a=0xdeadbeef,b=0x41c6ce57,i,c;for(i=0;i<s.length;i++){c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);return(4294967296*(2097151&b)+(a>>>0)).toString(36)+'.'+s.length}
+/* o logótipo/assinatura (texto enorme) só é recalculado quando muda */
+function mcHash(k,d){if(k==='cfg:logo'||k==='cfg:sig'){const v=d.logo||d.sig||'',m=MC.hm[k];if(m&&m[0]===v)return m[1];const h=h53(cj(d));MC.hm[k]=[v,h];return h}return h53(cj(d))}
+const mcNow=()=>Date.now()+((MC.meta&&MC.meta.off)||0);
+const mcEn=()=>typeof LANG!=='undefined'&&LANG==='en';
+function mcSave(){try{localStorage.setItem('mc_sync_'+S.e.id,JSON.stringify(MC.meta))}catch(e){}}
+function mcPersist(){try{localStorage.setItem(DBKEY,JSON.stringify(DB))}catch(e){}try{_cc={}}catch(_){}}
+function mcCur(){const m={};items(DB).forEach(([c,id,o])=>{m[c+':'+id]={tipo:c,id:String(id),dados:o}});return m}
+function mcSt(s,x){MC.s=s;const T={run:['☁️ A sincronizar…','☁️ Syncing…'],ok:['☁️ Sincronizado','☁️ Synced'],wait:['☁️ Por enviar…','☁️ Waiting to send…'],off:['⚠ Sem ligação','⚠ Offline'],nosess:['⚠ Entre online','⚠ Sign in online'],err:['⚠ Erro · tocar','⚠ Error · tap']},t=T[s];if(!t||typeof setSt!=='function'||!S.u)return;
+ const n=(s!=='ok'&&s!=='run'&&MC.pend)?' ('+MC.pend+')':'';setSt(t[mcEn()?1:0]+n);const u=document.getElementById('usr');if(u){u.style.cursor='pointer';u.title=x||MC.err||(mcEn()?'Tap to sync now':'Toque para sincronizar agora');u.onclick=()=>{mcSync()}}}
+/* regista o que mudou (e quando) comparando com a última cópia conhecida */
+function mcScan(){const M=MC.meta,cur=mcCur(),now=mcNow();let k,hh;
+ for(k in cur){hh=mcHash(k,cur[k].dados);cur[k].h=hh;if(M.l[k]!==hh){M.l[k]=hh;M.p[k]=now;if(!M.offOk)(M.q=M.q||{})[k]=1}}
+ for(k in M.l){if(!cur[k]&&M.l[k]!==null){M.l[k]=null;M.p[k]=now;if(!M.offOk)(M.q=M.q||{})[k]=1}}
+ if(M.h['cfg:main']===undefined)M.p['cfg:main']=0;return cur}
+function mcDirty(cur){const M=MC.meta,out=[];let k,h,c,ix;
+ for(k in M.l){h=M.h[k]===undefined?null:M.h[k];if(M.l[k]!==h){c=cur[k];ix=k.indexOf(':');
+  if(c)out.push({key:k,hash:M.l[k],it:{tipo:c.tipo,id:c.id,dados:c.dados,apagado:false,editado_em:M.p[k]||mcNow()}});
+  else out.push({key:k,hash:null,it:{tipo:k.slice(0,ix),id:k.slice(ix+1),dados:null,apagado:true,editado_em:M.p[k]||mcNow()}})}}
+ return out}
+function mcPending(){try{return MC.on&&!!MC.meta&&mcDirty(mcScan()).length>0}catch(e){return false}}
+/* hora do servidor: ao conhecê-la pela 1.ª vez, corrige as edições carimbadas antes com o relógio (possivelmente errado) do aparelho */
+function mcOff(ag){const M=MC.meta;M.off=ag-Date.now();if(!M.offOk){M.offOk=true;const q=M.q||{};for(const k in q)if(M.p[k]>0)M.p[k]+=M.off;M.q={}}}
+function mcPut(tp,id,d){if(tp==='cfg'){Object.assign(DB.cfg,d);return}const a=DB[tp];const i=a.findIndex(x=>String(x.id)===id);if(i<0)a.push(d);else a[i]=d}
+function mcDel(tp,id){if(tp==='cfg'){if(id==='logo'||id==='sig'){const had=id in DB.cfg;delete DB.cfg[id];return had}return false}const a=DB[tp];if(!a)return false;const i=a.findIndex(x=>String(x.id)===id);if(i<0)return false;a.splice(i,1);return true}
+/* aplica um item vindo do servidor; devolve 1 se alterou os dados locais */
+function mcApply(x){const M=MC.meta,tp=x.tipo,id=String(x.id),es=+x.editado_em||0;
+ if(tp!=='cfg'&&!Array.isArray(DB[tp]))return 0;
+ const key=tp+':'+id,h=M.h[key]===undefined?null:M.h[key],loc=M.l[key]===undefined?null:M.l[key],dirty=loc!==h;
+ if(dirty&&(M.p[key]||0)>es)return 0;
+ if(x.apagado){const r=mcDel(tp,id);delete M.h[key];delete M.l[key];delete M.p[key];return r?1:0}
+ const d=x.dados;if(d===null||d===undefined||typeof d!=='object')return 0;
+ let hn=mcHash(key,d);
+ if(loc===hn){M.h[key]=hn;M.p[key]=Math.max(M.p[key]||0,es);return 0}
+ mcPut(tp,id,d);
+ if(tp==='cfg'){const cp=cfgPart(DB.cfg,id);hn=cp?mcHash(key,cp):hn}
+ M.h[key]=hn;M.l[key]=hn;M.p[key]=es;return 1}
+/* um pedido preso não pode bloquear as sincronizações seguintes */
+async function mcRpc(n,a){const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);try{return await sb.rpc(n,a).abortSignal(c.signal)}finally{clearTimeout(t)}}
+async function mcPull(){const M=MC.meta;let ch=0,cur=M.since,last=null,ag=0;
+ for(let pg=0;pg<500;pg++){const r=await mcRpc('mc_pull',{p_desde:cur,p_limite:200});if(r.error)throw r.error;
+  if(r.data&&r.data.agora){ag=+r.data.agora;mcOff(ag)}const its=(r.data&&r.data.itens)||[];its.forEach(x=>{ch+=mcApply(x)});MC.got+=its.length;
+  if(its.length){cur=its[its.length-1].atualizado_em;last=cur;if(ch)mcPersist();mcSave()}
+  if(its.length<200)break}
+ /* guarda a posição com 10 s de folga: reler o mesmo item não faz mal e evita perder alterações gravadas quase ao mesmo tempo */
+ if(ag)mcSave()
+ if(last){const t=Date.parse(last);if(!isNaN(t))M.since=new Date(t-10000).toISOString();mcSave()}
+ return ch}
+async function mcPushAll(cur){const M=MC.meta,list=mcDirty(cur);let i=0,n=0;
+ while(i<list.length){const b=[];let sz=0;while(i<list.length&&b.length<40&&sz<700000){sz+=JSON.stringify(list[i].it).length;b.push(list[i++])}
+  const r=await mcRpc('mc_push',{p_itens:b.map(x=>x.it)});if(r.error)throw r.error;
+  b.forEach(x=>{if(x.hash===null){if(M.l[x.key]===null){delete M.h[x.key];delete M.l[x.key];delete M.p[x.key]}}else M.h[x.key]=x.hash});
+  n+=b.length;mcSave()}
+ return n}
+function mcRefresh(){try{const a=document.activeElement,v=document.querySelector('.view.active');if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&v&&v.contains(a))return;const ov=document.getElementById('ov');if(ov&&ov.classList.contains('active'))return;v&&render(v.id.slice(2))}catch(e){}}
+/* aviso em tempo real: quem envia avisa os outros aparelhos da empresa para descarregarem já */
+function mcLive(){if(MC.ch||!sb||!sb.channel)return;MC.ch=sb.channel('mc-'+S.e.id,{config:{broadcast:{self:false}}}).on('broadcast',{event:'mudou'},()=>{mcSync()}).subscribe(s=>{if(s==='SUBSCRIBED')mcSync()})}
+async function mcCycle(){
+ try{
+  const c0=mcScan();MC.pend=mcDirty(c0).length;mcSave();
+  if(!navigator.onLine){MC.ok=false;mcSt('off');return}
+  mcSt('run');
+  const ss=await sb.auth.getSession(),se=ss&&ss.data&&ss.data.session;
+  if(!se){MC.ok=false;MC.err=mcEn()?'Sign in online to sync.':'Entre com internet para sincronizar.';mcSt('nosess');return}
+  mcLive();const ch=await mcPull();const cur=mcScan();const n=await mcPushAll(cur);
+  if(n&&MC.ch)MC.ch.send({type:'broadcast',event:'mudou',payload:{}});
+  MC.pend=mcDirty(mcScan()).length;MC.err='';MC.ok=MC.pend===0;MC.last=Date.now();mcSave();
+  mcSt(MC.pend?'wait':'ok',(mcEn()?'Last sync: ':'Última sincronização: ')+new Date().toLocaleTimeString(mcEn()?'en-GB':'pt-PT'));
+  if(ch)mcRefresh();
+ }catch(e){const m=(e&&e.message)||String(e);MC.err=m;MC.ok=false;let retry=false;
+  if(/conta_desativada/.test(m)){MC.err='Conta desativada. Contacte o Admin.';mcSt('err')}
+  else if(/sem_empresa/.test(m)){MC.err='Conta sem empresa associada.';mcSt('err')}
+  else if(/mc_pull|mc_push|does not exist|schema cache|Could not find the function/i.test(m)){MC.err='Execute o ficheiro microcredito_sync.sql no Supabase (SQL Editor).';mcSt('err')}
+  else if(!navigator.onLine||/fetch|network|Load failed|abort/i.test(m)){MC.err='Sem ligação.';mcSt('off');retry=true}
+  else{mcSt('err');retry=true}
+  console.warn('sync',m);
+  if(retry){clearTimeout(MC.rt);MC.rt=setTimeout(()=>{if(mcPending())mcSync()},15000)}
+  const n=Date.now();if(MC.pend&&n-MC.warn>60000){MC.warn=n;try{toast('⚠ Alterações ainda NÃO estão na nuvem. A tentar de novo…')}catch(_){}}}}
+function mcSync(){if(!MC.on||!MC.meta)return Promise.resolve();if(MC.busy){MC.again=true;return MC.run}
+ MC.busy=true;_busy=1;
+ MC.run=(async()=>{try{await mcCycle()}finally{MC.busy=false;_busy=0;if(MC.again){MC.again=false;setTimeout(mcSync,400)}}})();return MC.run}
+/* envia já o que estiver por enviar (ao sair, ao guardar o logótipo, ao criar links) */
+async function mcFlush(){if(S.lic&&S.lic.trial)return true;if(!S.u||!MC.on)return false;clearTimeout(MC.t);
+ for(let i=0;i<2;i++){if(!navigator.onLine){mcSt('off');return false}await mcSync();if(MC.run)await MC.run;if(!mcPending())break}
+ return MC.ok&&!mcPending()}
+const push=()=>mcFlush();
+function mcKick(){if(!MC.on||!MC.meta)return;_ed++;clearTimeout(MC.t);MC.t=setTimeout(mcSync,1200);if(MC.s==='ok'){MC.pend=Math.max(MC.pend,1);mcSt('wait')}}
+function mcRetry(){if(!MC.on)return;if(!MC.last||mcPending())mcSync()}
+/* primeira ligação deste aparelho a esta empresa: aproveita a cópia antiga (mc_snap_) para não reenviar tudo nem sobrepor dados mais novos */
+function mcMigrate(id){const M={emp:id,since:'epoch',h:{},l:{},p:{},off:0},cur=mcCur();let old=null;try{old=JSON.parse(localStorage.getItem('mc_snap_'+id)||'null')}catch(e){}
+ if(old&&Object.keys(old).length){const now=Date.now(),seen={};
+  for(const k in cur){const ok=cur[k].tipo+'|'+cur[k].id,hh=mcHash(k,cur[k].dados);seen[ok]=1;M.l[k]=hh;
+   if(old[ok]===JSON.stringify(cur[k].dados)){M.h[k]=hh;M.p[k]=0}
+   else{M.p[k]=now;(M.q=M.q||{})[k]=1;if(old[ok]!==undefined){try{M.h[k]=mcHash(k,JSON.parse(old[ok]))}catch(e){}}}}
+  for(const ok in old){if(seen[ok])continue;const i=ok.indexOf('|'),k=ok.slice(0,i)+':'+ok.slice(i+1);try{M.h[k]=mcHash(k,JSON.parse(old[ok]))}catch(e){M.h[k]='?'}M.l[k]=null;M.p[k]=now;(M.q=M.q||{})[k]=1}}
+ return M}
+function mcInit(){const id=S.e.id;let M=null;try{M=JSON.parse(localStorage.getItem('mc_sync_'+id)||'null')}catch(e){}
+ if(!M||M.emp!==id||!M.h||!M.l)M=mcMigrate(id);M.p=M.p||{};MC.meta=M;MC.hm={};mcSave()}
+function mcBegin(now){if(MC.on)return;if(!S.e||!S.u||(S.lic&&S.lic.trial))return;MC.on=true;MC.err='';MC.got=0;mcInit();mcSt(navigator.onLine?'run':'off');
+ clearInterval(MC.iv);MC.iv=setInterval(()=>{if(!document.hidden)mcSync()},180000);
+ if(now)return mcSync();setTimeout(mcSync,300)}
+function mcStop(){clearTimeout(MC.t);clearTimeout(MC.rt);clearInterval(MC.iv);if(MC.ch){try{sb.removeChannel(MC.ch)}catch(e){}MC.ch=null}MC.on=false;MC.busy=false;MC.again=false;MC.meta=null;MC.s=''}
+/* primeiro acesso num aparelho sem dados: descarrega tudo antes de mostrar o ecrã */
+async function mcFirst(){const p=mcBegin(true);if(p)await Promise.race([p,new Promise(r=>setTimeout(r,25000))])}
+window.Store={after(){mcKick()}};
+window.addEventListener('online',()=>setTimeout(mcRetry,800));
+window.addEventListener('focus',()=>mcRetry());
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(mcPending())mcSync()}else setTimeout(mcRetry,500)});
+window.addEventListener('pagehide',()=>{if(MC.on&&mcPending())mcSync()});
 /* ---- login ---- */
 const dvDays=e=>{if(!e)return null;const t=new Date(String(e).slice(0,10)+'T00:00:00'),a=new Date(today()+'T00:00:00');return isNaN(t)?null:Math.round((t-a)/864e5)},dvLbl=e=>e==null?'—':e<0?`Expirada há ${-e} dia${-e===1?'':'s'}`:e===0?'Expira hoje':`${e} dia${e===1?'':'s'}`,dvCls=e=>e==null?'':e<=7?'status-danger':e<=30?'status-warning':'status-active';
 function auInfo(){const l=S.lic,i=$('#license-info');if(!i)return;if(!l){i.innerHTML='';return}const d=dvDays(l.exp);i.innerHTML=`${E(l.nome)} · licença até ${E(l.exp?String(l.exp).slice(0,10):'—')} · <b class="status-pill ${dvCls(d)}">${E(dvLbl(d))}${d>0?' restantes':''}</b> · <a href="#" onclick="auChange();return false" style="color:var(--text-muted)">alterar</a>`}
@@ -1502,23 +1595,20 @@ function navRefresh(){document.querySelectorAll('.nav-btn').forEach(b=>b.style.d
 function profCheck(id){setTimeout(()=>getProfile(id).then(p=>{if(!S.u||S.u.id!==id||S.u.id==='u_trial')return;if(!p||!p.ativo||p.empresa_id!==S.lic.id){toast('Conta sem acesso ou licença inválida.');lockNow();return}const np=userPerms(p);if(p.role!==S.u.role||JSON.stringify(np)!==JSON.stringify(S.u.perms)){S.u.role=p.role;S.u.perms=np;S.u.nome=p.nome||p.username;navRefresh()}}).catch(()=>{}),300)}
 async function getProfileFast(id){let c=null;try{c=JSON.parse(localStorage.getItem('mc_prof_'+id))}catch(_){}if(c&&c.ativo&&S.lic&&c.empresa_id===S.lic.id){profCheck(id);return c}return getProfile(id)}
 const LICMSG={inactive:'Licença desativada. Contacte o fornecedor.',expired:'Licença expirada. Contacte o fornecedor para renovar.'};
-async function syncBg(L){if(S.lic&&S.lic.trial)return;const ed0=_ed;try{
- const[rs,rows]=await Promise.all([refreshLic(),(async()=>{await push();return pullRows()})().catch(e=>{console.warn(e);return null})]);
+async function syncBg(L){if(S.lic&&S.lic.trial)return;try{
+ const rs=await refreshLic();
  if(!S.u||!S.e||S.e.id!==L.id)return;
  if(rs!==true){try{await sb.auth.signOut()}catch(_){}await lockNow();return msg(LICMSG[rs]||'Licença inválida.')}
  S.e=S.lic;licPill();navRefresh();
- if(rows&&rows.length&&_ed===ed0){const nd=build(rows,L.nome),a=snapMap(nd),b=snapMap(DB),ka=Object.keys(a);
-  if(!(ka.length===Object.keys(b).length&&ka.every(k=>a[k]===b[k]))){DB=nd;saveSnap(a);localStorage.setItem(DBKEY,JSON.stringify(DB));try{_cc={}}catch(_){}const v=document.querySelector('.view.active');if(v&&!$('#ov').classList.contains('active'))render(v.id.slice(2))}}
  }catch(e){console.warn(e)}}
 async function enter(p){const L0=S.lic,K='mc_db_'+L0.id,x=localStorage.getItem(K);
  if(!x){const rs=await refreshLic();if(rs!==true){try{await sb.auth.signOut()}catch(_){}auStep();return msg(LICMSG[rs]||'Licença inválida.')}}
  const L=S.lic;S.e=L;S.u={id:p.id,un:p.username,nome:p.nome||p.username,role:p.role,perms:userPerms(p)};DBKEY=K;
  DB=freshDB(L.nome);if(x)try{Object.assign(DB,JSON.parse(x))}catch(_){}
  try{_cc={}}catch(_){}
- if(!x){msg('A sincronizar…');await push();
-  try{const rows=await pullRows();
-   if(rows.length){DB=build(rows,L.nome);saveSnap(snapMap(DB));localStorage.setItem(DBKEY,JSON.stringify(DB))}
-   else if(!localStorage.getItem('mc_mig')&&localStorage.getItem('mc_db')){if(confirm('Foram encontrados dados antigos neste aparelho. Importar para '+L.nome+'?'))try{Object.assign(DB,JSON.parse(localStorage.getItem('mc_db')))}catch(_){}localStorage.setItem('mc_mig',L.id);localStorage.setItem(DBKEY,JSON.stringify(DB))}
+ if(!x){msg('A sincronizar…');await mcFirst();
+  try{
+   if(!MC.got&&!localStorage.getItem('mc_mig')&&localStorage.getItem('mc_db')){if(confirm('Foram encontrados dados antigos neste aparelho. Importar para '+L.nome+'?'))try{Object.assign(DB,JSON.parse(localStorage.getItem('mc_db')))}catch(_){}localStorage.setItem('mc_mig',L.id);localStorage.setItem(DBKEY,JSON.stringify(DB))}
   }catch(e){console.warn(e)}
   try{_cc={}}catch(_){}}
  $('#au').style.display='none';$('#login-password').value='';msg('');
@@ -1526,10 +1616,10 @@ async function enter(p){const L0=S.lic,K='mc_db_'+L0.id,x=localStorage.getItem(K
  $('#usr').style.display='';$('#lockbtn').style.display='';$('#lockbtn').title='Sair';
  if(x)setSt('⏳ a sincronizar');
  applyBrand();licPill();{const first=['painel','clientes','emprestimos','cobrancas','caixa','relatorios','config'].find(allowed);if(!first){toast('Sem ecrãs permitidos. Fale com o administrador.');return lockNow()}go(first)}resetIdle();window.Store.after();applyGate();
- try{sb.channel('r'+L.id).on('postgres_changes',{event:'*',schema:'public',table:'registos',filter:'empresa_id=eq.'+L.id},e=>{const r=e.new;if(r&&r.colecao&&r.updated_by!==S.u.id)applyRow(r)}).subscribe()}catch(_){}
+ try{mcBegin()}catch(_){}
  sb.from('auditoria').insert({empresa_id:L.id,user_id:p.id,acao:'login'}).then(()=>{});
  if(x)syncBg(L)}
-async function lockNow(idle){await push();if(S.u&&S.e)sb.from('auditoria').insert({empresa_id:S.e.id,user_id:S.u.id,acao:idle===true?'bloqueio_inatividade':'logout'}).then(()=>{},()=>{});S.u=null;try{sb.removeAllChannels()}catch(_){}sb.auth.signOut();DBKEY='mc_db_none';DB=freshDB();closeM();['#usr','#lockbtn','#licbtn'].forEach(s=>$(s).style.display='none');$('#au').style.display='flex';$('#login-username').value='';auStep();if(idle===true)toast('Sistema bloqueado por inatividade.')}
+async function lockNow(idle){try{await Promise.race([mcFlush(),new Promise(r=>setTimeout(r,4000))])}catch(_){}if(S.u&&S.e)sb.from('auditoria').insert({empresa_id:S.e.id,user_id:S.u.id,acao:idle===true?'bloqueio_inatividade':'logout'}).then(()=>{},()=>{});S.u=null;mcStop();try{sb.removeAllChannels()}catch(_){}sb.auth.signOut();DBKEY='mc_db_none';DB=freshDB();closeM();['#usr','#lockbtn','#licbtn'].forEach(s=>$(s).style.display='none');$('#au').style.display='flex';$('#login-username').value='';auStep();if(idle===true)toast('Sistema bloqueado por inatividade.')}
 let _it;function resetIdle(){clearTimeout(_it);if(S.u)_it=setTimeout(()=>lockNow(true),600000)}
 function segPanel(){return''}
 /* ---- permissões por pessoa (o que pode / não pode fazer) ---- */
@@ -3644,4 +3734,128 @@ window.dvsCopy=()=>{const t=document.getElementById('dvs-t');try{navigator.clipb
 window.dvsWa=()=>window.open('https://wa.me/?text='+encodeURIComponent(T()),'_blank');
 window.dvsShare=()=>{if(navigator.share){navigator.share({title:'Licença MicroCrédito',text:T()}).catch(()=>{})}else dvsCopy()};
 })();</script>
+<style id="cfg-tabs-css">
+.cfg-tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem}
+.cfg-tabs button{background:var(--bg-card);color:var(--text-muted);border:1px solid var(--border-color);padding:.5rem .9rem;border-radius:20px;font-size:.85rem;font-weight:600;cursor:pointer;font-family:inherit}
+.cfg-tabs button:hover{border-color:var(--border-highlight);color:var(--text-main)}
+.cfg-tabs button.on{background:var(--accent);border-color:var(--accent);color:#000;box-shadow:0 0 8px var(--glow)}
+.cfg-off{display:none!important}
+@media(max-width:520px){.cfg-tabs button{flex:1 1 calc(50% - .4rem);padding:.55rem .5rem;font-size:.8rem}}
+</style>
+<script id="cfg-tabs-js">
+/* Definições em separadores: cada grupo mostra só os seus painéis, para a página não ficar enorme */
+(function(){
+ const en=()=>typeof LANG!=='undefined'&&LANG==='en';
+ const TABS=[['emp','🏢','Empresa','Company'],['rec','🧾','Recibos e pagamentos','Receipts & payments'],['cred','💵','Crédito e cobrança','Credit & collections'],['doc','🎨','Documentos A4','A4 documents'],['eq','🔐','Equipa e segurança','Team & security'],['mais','⚙️','Outros','Other']];
+ let cur='emp';try{cur=sessionStorage.getItem('mc_cfgtab')||'emp'}catch(e){}
+ const BY_ID={'tpl-panel':'doc','team-panel':'eq','sec-panel':'eq','opcfg-panel':'eq'};
+ const BY_TITLE=[[/Dados da empresa|Company data/i,'emp rec'],[/Par[aâ]metros de cr[eé]dito|Credit parameters/i,'cred'],[/Mensagens de cobran[cç]a|Collection messages|WhatsApp/i,'cred'],[/Modelos dos documentos|Document templates/i,'doc'],[/Equipa|Team/i,'eq'],[/Seguran[cç]a|Security/i,'eq'],[/Comiss[oõ]es|Commission/i,'eq']];
+ const REC_H=/pagamento dos clientes|Recibos e log[oó]tipo|Client payment|Receipts and logo/i;
+ let busy=false,ob=null;
+ const titleOf=c=>((c.querySelector(':scope > .panel-title,:scope > summary')||{}).textContent||'');
+ function assign(c){
+  if(c.dataset.st)return;
+  let g=BY_ID[c.id];
+  if(!g){const t=titleOf(c);for(const [re,x] of BY_TITLE)if(re.test(t)){g=x;break}}
+  c.dataset.st=g||'mais';
+  if(g==='emp rec'){ /* painel "Dados da empresa": separa os blocos pelos subtítulos */
+   let sub='emp';
+   [...c.children].forEach(k=>{
+    if(k.matches('.panel-title')||k.tagName==='BUTTON'){k.dataset.st='emp rec';return}
+    if(k.tagName==='H4')sub=REC_H.test(k.textContent)?'rec':'emp';
+    k.dataset.st=sub});
+  }
+ }
+ function organize(){
+  const v=document.getElementById('v-config');if(!v||busy)return;busy=true;
+  try{
+   [...v.children].forEach(c=>{if(c.id!=='cfg-tabs')assign(c)});
+   const cnt={};v.querySelectorAll(':scope > [data-st]').forEach(c=>c.dataset.st.split(' ').forEach(t=>cnt[t]=(cnt[t]||0)+1));
+   const avail=TABS.filter(t=>cnt[t[0]]);
+   if(!avail.length)return;
+   if(!avail.some(t=>t[0]===cur))cur=avail[0][0];
+   let bar=document.getElementById('cfg-tabs');
+   if(!bar){bar=document.createElement('div');bar.id='cfg-tabs';bar.className='cfg-tabs';v.insertBefore(bar,v.firstChild)}
+   const sig=avail.map(t=>t[0]).join()+(en()?'e':'p');
+   if(bar.dataset.sig!==sig){bar.dataset.sig=sig;bar.innerHTML=avail.map(t=>`<button type="button" data-t="${t[0]}">${t[1]} ${en()?t[3]:t[2]}</button>`).join('');
+    bar.onclick=e=>{const b=e.target.closest('button[data-t]');if(!b)return;cur=b.dataset.t;try{sessionStorage.setItem('mc_cfgtab',cur)}catch(_){}organize();bar.scrollIntoView&&bar.scrollIntoView({block:'start',behavior:'auto'})}}
+   bar.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t===cur));
+   v.querySelectorAll('[data-st]').forEach(e=>e.classList.toggle('cfg-off',!e.dataset.st.split(' ').includes(cur)));
+  }finally{busy=false}
+ }
+ const _c=config;config=function(){const r=_c.apply(this,arguments);try{organize()}catch(e){console.warn(e)}return r};
+ const v=document.getElementById('v-config');
+ if(v&&window.MutationObserver){ob=new MutationObserver(()=>{if(!busy)organize()});ob.observe(v,{childList:true})}
+ window.cfgTab=t=>{cur=t;organize()};
+})();
+</script>
+<style id="mc-layout-fix">
+/* ===== Organização dos botões / cabeçalho (sem espaços vazios) ===== */
+
+/* --- Desktop e tablet: linha 1 = marca + controlos; linha 2 = menu em toda a largura --- */
+@media(min-width:701px){
+ html body .app-header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand tools" "nav nav";align-items:center;gap:.5rem 1rem;padding:.55rem 1.2rem}
+ html body .app-header>.brand{grid-area:brand;min-width:0}
+ html body .app-header>div:last-of-type{grid-area:tools;display:flex;flex-wrap:nowrap!important;justify-content:flex-end;align-items:center;gap:.5rem!important;min-width:0}
+ html body .app-header>.header-nav{grid-area:nav;width:100%;max-width:100%;order:0;margin:0}
+ html body .app-header .header-nav .nav-btn{flex:1 1 auto;justify-content:center}
+ html body .app-header #usr{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+
+/* --- Telemóvel: a 2.ª linha reparte a largura toda, apareça o que aparecer --- */
+@media(max-width:700px),(max-height:500px) and (max-width:950px){
+ html body .app-header{row-gap:0;column-gap:.5rem;align-items:center}
+ html body .app-header>div:last-of-type #usr,
+ html body .app-header #usr,
+ html body .app-header #licbtn,
+ html body .app-header .pill:has(#theme){flex:1 1 0;min-width:0;margin-top:.4rem;justify-content:center;text-align:center}
+ html body .app-header #usr,html body .app-header #licbtn{display:block}
+ html body .app-header #usr[style*="none"],html body .app-header #licbtn[style*="none"]{display:none}
+ html body .app-header .pill:has(#theme){display:flex;padding:.2rem .6rem}
+ html body .app-header .pill select{width:100%;max-width:none;text-align:center;text-align-last:center;min-height:30px}
+}
+
+/* --- Botões nos títulos dos painéis: nunca ficam soltos com um buraco ao lado --- */
+.panel-title>:is(span,div):has(.btn){display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;justify-content:flex-end}
+@media(max-width:700px){
+ html body .panel-title{flex-direction:column;align-items:stretch;gap:.6rem}
+ html body .panel-title>:is(span,div):has(.btn){display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.45rem;width:100%}
+ html body .panel-title>:is(span,div):has(.btn) .btn,
+ html body .panel-title>.btn{width:100%;justify-content:center}
+ html body .toolbar .btn{flex:1 1 130px}
+ html body .toolbar input[type=date]{flex:1 1 40%!important;max-width:none!important}
+}
+
+/* --- Painel: Estado da carteira + Vencimentos com a mesma altura, sem vazio --- */
+html body #v-painel .form-grid{align-items:stretch!important;gap:1.3rem;margin-bottom:1.3rem}
+html body #v-painel .form-grid>.panel{display:flex;flex-direction:column;margin-bottom:0;min-width:0}
+html body #v-painel .form-grid>.panel>.panel-title{flex:none}
+html body #v-painel .form-grid>.panel>.empty{flex:1;display:flex;align-items:center;justify-content:center;padding:1rem}
+html body #v-painel .form-grid>.panel>.tbl-wrap{flex:1}
+html body #v-painel .form-grid>.panel:first-child{justify-content:center;gap:.9rem}
+html body #v-painel .form-grid>.panel:first-child>div:not(.panel-title){margin-bottom:0!important}
+html body #v-painel .panel>.empty{padding:1.2rem 1rem}
+@media(max-width:700px){html body #v-painel .form-grid{gap:.9rem;margin-bottom:.9rem}}
+
+/* --- Vencimentos: mesma altura do Estado da carteira; o excesso rola dentro do painel --- */
+html body #v-painel .form-grid>.panel:last-child>.tbl-wrap{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+html body #v-painel .form-grid>.panel:last-child .panel-title{flex-direction:row!important;align-items:center!important}
+html body #v-painel .form-grid>.panel:last-child .panel-title>.vv-all{width:auto!important;flex:none}
+@media(min-width:701px){html body #v-painel .form-grid>.panel:last-child{contain:size}}
+@media(max-width:700px){html body #v-painel .form-grid>.panel:last-child>.tbl-wrap{max-height:230px}}
+
+/* --- Vencimentos: cada linha compacta (nome · data · valor · Receber) --- */
+html body #v-painel .form-grid>.panel:last-child .tbl,html body #v-painel .form-grid>.panel:last-child .tbl tbody{display:block;width:100%}
+html body #v-painel .form-grid>.panel:last-child .tbl tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:.2rem .7rem;padding:.4rem .6rem;margin-bottom:.4rem;border-radius:12px}
+html body #v-painel .form-grid>.panel:last-child .tbl td{display:block;padding:0!important;border:0!important;margin:0!important;text-align:right;white-space:nowrap;min-width:0}
+html body #v-painel .form-grid>.panel:last-child .tbl td::before{display:none!important}
+html body #v-painel .form-grid>.panel:last-child .tbl td:first-child{text-align:left;overflow:hidden;text-overflow:ellipsis;font-size:.9rem}
+html body #v-painel .form-grid>.panel:last-child .tbl td:last-child{display:block}
+@media(max-width:700px){
+html body #v-painel .form-grid>.panel:last-child .tbl tr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n b" "d v"}
+html body #v-painel .form-grid>.panel:last-child .tbl td:nth-child(1){grid-area:n}html body #v-painel .form-grid>.panel:last-child .tbl td:nth-child(2){grid-area:d;text-align:left;color:var(--text-muted);font-size:.8rem}
+html body #v-painel .form-grid>.panel:last-child .tbl td:nth-child(3){grid-area:v;font-weight:700}html body #v-painel .form-grid>.panel:last-child .tbl td:nth-child(4){grid-area:b}
+}
+html body #v-painel .form-grid>.panel:last-child .panel-title{flex-wrap:nowrap!important;gap:.6rem}
+</style>
 </body></html>
